@@ -10,7 +10,7 @@ export const sourceKey=r=>JSON.stringify([r.source?.titleNumber,String(r.source?
 export const sourceDigest=r=>digest({source:Object.fromEntries(keys.map(k=>[k,r.source?.[k]??null])),hasProprietor:r.hasProprietor===true,membershipCurrent:r.membershipCurrent===true});
 function cacheOK(p,observedAt,n,now){const t=time(observedAt);return p?.company_number===n&&typeof p.company_name==='string'&&p.company_name.trim()&&Number.isFinite(t)&&t<=now&&now-t<=604800000;}
 export function planProfileDiscovery(snapshot,options={}){
-  const {maxCompanies,maxRequests,maxRunMs,expiresAt,afterCompany=''}=options,now=time(snapshot?.asOf);
+  const {maxCompanies,maxRequests,maxRunMs,expiresAt,afterCompany=''}=options,now=Date.now();
   if(!Number.isFinite(now)||!Array.isArray(snapshot.sources)||!Number.isInteger(maxCompanies)||maxCompanies<1||maxCompanies>100||!Number.isInteger(maxRequests)||maxRequests<1||maxRequests>100||!Number.isInteger(maxRunMs)||maxRunMs<1000||maxRunMs>1800000||!Number.isFinite(time(expiresAt))||time(expiresAt)<=now||time(expiresAt)-now>3600000||(afterCompany&&!number.test(afterCompany)))throw Error('INVALID_PROFILE_DISCOVERY_PLAN');
   const groups=new Map(),excluded=[],seen=new Set();
   for(const r of snapshot.sources){const k=sourceKey(r),s=r.source;if(!s?.titleNumber||seen.has(k))throw Error('DUPLICATE_DISCOVERY_SOURCE');seen.add(k);
@@ -22,7 +22,7 @@ export function planProfileDiscovery(snapshot,options={}){
     const reusable=cached.length===rows.length&&new Set(cached.map(r=>digest(r.candidateProfile))).size===1;
     return {companyNumber:n,sources:rows.map(r=>({key:sourceKey(r),hash:sourceDigest(r)})).sort((a,b)=>a.key<b.key?-1:1),mode:reusable?'cached':'fetch',cachedObservation:reusable?{profile:JSON.parse(JSON.stringify(cached[0].candidateProfile)),observedAt:new Date(Math.min(...cached.map(r=>time(r.candidateProfileObservedAt)))).toISOString()}:null};
   });
-  const plan={version:1,policyVersion:PROFILE_POLICY_VERSION,entries,maxCompanies,maxRequests,maxRunMs,expiresAt:new Date(expiresAt).toISOString(),afterCompany,candidateCompanies:all.length,scopeTitles:new Set(snapshot.sources.map(r=>r.source.titleNumber)).size,scopeRows:snapshot.sources.length,excludedSources:excluded,moreCandidates:selected.length?all.some(n=>n>selected.at(-1)):false};
+  const plan={version:1,policyVersion:PROFILE_POLICY_VERSION,campaignScopeHash:options.campaignScopeHash??null,entries,maxCompanies,maxRequests,maxRunMs,expiresAt:new Date(expiresAt).toISOString(),afterCompany,candidateCompanies:all.length,scopeTitles:new Set(snapshot.sources.map(r=>r.source.titleNumber)).size,scopeRows:snapshot.sources.length,excludedSources:excluded,moreCandidates:selected.length?all.some(n=>n>selected.at(-1)):false};
   return {...plan,manifestHash:digest(plan)};
 }
 const safe=new Set(['COMPANY_PROFILE_NOT_FOUND','COMPANIES_HOUSE_RATE_LIMITED_STOP','COMPANIES_HOUSE_AUTHENTICATION_FAILED','COMPANIES_HOUSE_HTTP_FAILURE','COMPANIES_HOUSE_REQUEST_FAILED','COMPANIES_HOUSE_INVALID_JSON','DISCOVERY_GRANT_EXPIRED','DISCOVERY_REQUEST_BUDGET_EXHAUSTED','DISCOVERY_TIME_BUDGET_EXHAUSTED','DISCOVERY_CACHE_EXPIRED_REPLAN','DISCOVERY_PROFILE_MISMATCH','UNAPPROVED_DISCOVERY_ENDPOINT']);
@@ -30,7 +30,7 @@ export async function runProfileDiscovery(plan,{apply=false,approvedManifestHash
   const {manifestHash,...content}=plan||{};if(content.version!==1||content.policyVersion!==PROFILE_POLICY_VERSION||digest(content)!==manifestHash)throw Error('INVALID_PROFILE_MANIFEST_HASH');
   const result={mode:apply?'profile_discovery':'profile_discovery_preview',executed:false,manifestHash,observations:[],requestsUsed:0,status:'complete',resumeAfterCompany:content.afterCompany,pending:[],approved:false,scanAuthorized:false,publishedToSearch:false};
   if(!apply)return {...result,selectedCompanies:content.entries.length,fetchesPlanned:content.entries.filter(e=>e.mode==='fetch').length};
-  if(approvedManifestHash!==manifestHash||(content.entries.some(e=>e.mode==='fetch')&&!apiKey))throw Error('PROFILE_DISCOVERY_PERMISSION_REQUIRED');
+  const authorizationHash=content.campaignScopeHash||manifestHash;if(approvedManifestHash!==authorizationHash||(content.entries.some(e=>e.mode==='fetch')&&!apiKey))throw Error('PROFILE_DISCOVERY_PERMISSION_REQUIRED');
   const clock=deps.clock||Date.now,sleep=deps.sleep||(ms=>new Promise(r=>setTimeout(r,ms))),fetchFn=deps.fetchFn||globalThis.fetch,started=clock();let last=null,dispatchError=null;
   function temporal(){if(clock()>=time(content.expiresAt))throw Error('DISCOVERY_GRANT_EXPIRED');if(clock()-started>=content.maxRunMs)throw Error('DISCOVERY_TIME_BUDGET_EXHAUSTED');}
   for(let i=0;i<content.entries.length;i++){
