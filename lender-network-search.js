@@ -2,27 +2,29 @@
   'use strict';
 
   const form = el('filters');
-  const companyLabel = form.querySelector('input[value="company"]').closest('label');
+  let radio = form.querySelector(`input[name='search_mode'][value='lender_network']`);
 
-  const lenderNetworkLabel = node('label');
-  const radio = node('input');
-  radio.type = 'radio';
-  radio.name = 'search_mode';
-  radio.value = 'lender_network';
-  lenderNetworkLabel.append(radio, document.createTextNode(' Lender network'));
-  companyLabel.before(lenderNetworkLabel);
+  if (radio) {
+    radio.value = 'security_lender';
+    radio.closest('label').replaceChildren(radio, document.createTextNode(' Security lender'));
+  } else {
+    const companyLabel = form.querySelector(`input[value='company']`).closest('label');
+    const lenderLabel = node('label');
+    radio = node('input');
+    radio.type = 'radio';
+    radio.name = 'search_mode';
+    radio.value = 'security_lender';
+    lenderLabel.append(radio, document.createTextNode(' Security lender'));
+    companyLabel.before(lenderLabel);
+  }
 
   const statusGroup = node('div');
   const statusLabel = node('label', 'Charge status');
-  statusLabel.htmlFor = 'network_charge_status';
+  statusLabel.htmlFor = 'charge_status';
   const statusSelect = node('select');
-  statusSelect.id = 'network_charge_status';
+  statusSelect.id = 'charge_status';
 
-  for (const [value, text] of [
-    ['outstanding', 'Outstanding'],
-    ['satisfied', 'Satisfied'],
-    ['all', 'All statuses']
-  ]) {
+  for (const [value, text] of [['outstanding', 'Outstanding'], ['satisfied', 'Satisfied'], ['all', 'All statuses']]) {
     const option = node('option', text);
     option.value = value;
     statusSelect.append(option);
@@ -32,7 +34,7 @@
   el('submit').before(statusGroup);
 
   const help = node('p', undefined, 'muted');
-  help.id = 'lender_network_help';
+  help.id = 'search_help';
   form.after(help);
   el('query').setAttribute('aria-describedby', help.id);
 
@@ -42,8 +44,7 @@
 
   let submitted = null;
   const originalRunSearch = runSearch;
-
-  const mode = () => form.querySelector('input[name="search_mode"]:checked').value;
+  const mode = () => form.querySelector(`input[name='search_mode']:checked`).value;
 
   function clearResults() {
     if (controller) controller.abort();
@@ -63,31 +64,31 @@
 
   function updateMode() {
     const current = mode();
-    statusGroup.hidden = current !== 'lender_network';
-    statusSelect.disabled = current !== 'lender_network';
+    statusGroup.hidden = current !== 'security_lender';
+    statusSelect.disabled = current !== 'security_lender';
     el('tenure').disabled = current === 'company';
     el('tenure').parentElement.hidden = current === 'company';
 
     const settings = {
-      property: ['Address, postcode, title or owner', 'e.g. Hanover Square, W1S or LN48675', 'Search property records in the current dataset.'],
-      company: ['Company name, company number or charge reference', 'e.g. Nautilina Limited or 15372161', 'Search companies and their charges. Company-level property associations are not proof that a charge covers each property.'],
-      lender_network: ['Lender name', 'e.g. Barclays, OakNorth or Close Brothers', 'Search pilot lender-network matches for companies with £5m-plus property associations. These are company-level associations, not verified title-specific security.']
+      property: ['Address, postcode, title or owner', 'Search property records in the current dataset.'],
+      security_lender: ['Security lender name', 'Search pilot lender-network matches for companies with £5m-plus property associations. These are company-level associations, not verified title-specific security. Coverage is incomplete.'],
+      company: ['Company name, company number or charge reference', 'Search companies and their charges. Company-level property associations are not proof that a charge covers each property.']
     }[current];
 
-    form.querySelector('label[for="query"]').textContent = settings[0];
-    el('query').placeholder = '';
-    help.textContent = settings[2];
-    el('query').minLength = current === 'lender_network' ? 2 : 0;
+    form.querySelector(`label[for='query']`).textContent = settings[0];
+    el('query').placeholder = current === 'security_lender' ? 'e.g. Barclays, OakNorth or Close Brothers' : '';
+    help.textContent = settings[1];
+    el('query').minLength = current === 'security_lender' ? 2 : 0;
     el('query').required = current !== 'property';
   }
 
   function networkChargeCard(match) {
     const charge = {
-      external_charge_id: 'lender-network-' + match.lender_slug + '-' + match.related_company_number,
+      external_charge_id: match.lender_slug + '-' + match.related_company_number,
       status: match.charge_status || 'Status unknown',
       created_on: match.created_on,
       satisfied_on: match.satisfied_on,
-      persons_entitled: [match.holder_name],
+      persons_entitled: [match.holder_name + (match.is_agent_or_trustee ? ' (agent or trustee)' : '')],
       borrower: {
         company_number: match.related_company_number,
         name: match.related_company_name || 'Company name not recorded'
@@ -99,7 +100,7 @@
   }
 
   async function loadNetwork(target) {
-    if (!submitted || submitted.mode !== 'lender_network') return;
+    if (!submitted || submitted.mode !== 'security_lender') return;
 
     if (controller) controller.abort();
     const current = new AbortController();
@@ -108,7 +109,7 @@
     const search = { ...submitted };
     el('results').replaceChildren();
     el('error').hidden = true;
-    el('status').textContent = 'Finding lender-network property associations…';
+    el('status').textContent = 'Finding security lender property associations...';
     el('submit').disabled = true;
     el('pagination').hidden = true;
     el('prev').disabled = true;
@@ -130,7 +131,7 @@
       if (controller !== current) return;
 
       if (!Array.isArray(data.items) || !Number.isInteger(data.total_results) || !Number.isInteger(data.page) || !Number.isInteger(data.total_pages)) {
-        throw Error('Unexpected lender-network response.');
+        throw Error('Unexpected security lender response.');
       }
 
       page = data.page;
@@ -141,7 +142,7 @@
 
       for (const item of data.items) {
         const card = propertyCard(item, item.association_type);
-        card.append(node('h3', 'Matching lender-network charges'));
+        card.append(node('h3', 'Matching security lender charges'));
 
         for (const match of item.matched_network_charges || []) {
           card.append(networkChargeCard(match));
@@ -151,14 +152,14 @@
       }
 
       if (!data.items.length) {
-        output.append(node('div', 'No £5m-plus property associations found for this lender in the pilot lender-network dataset. This does not prove there are no matching properties.', 'card'));
+        output.append(node('div', 'No £5m-plus property associations found for this lender in the pilot dataset. This does not prove there are no matching properties.', 'card'));
       }
 
       if (data.note) {
         output.append(node('p', data.note, 'muted'));
       }
 
-      el('status').textContent = data.total_results + ' matching titles for “' + search.query + '”' + (data.items.length ? ' · showing ' + ((page - 1) * data.page_size + 1) + '–' + ((page - 1) * data.page_size + data.items.length) : '');
+      el('status').textContent = data.total_results + ' matching titles for ' + search.query + (data.items.length ? ' - showing ' + ((page - 1) * data.page_size + 1) + '-' + ((page - 1) * data.page_size + data.items.length) : '');
       el('page').textContent = totalPages ? 'Page ' + page + ' of ' + totalPages : 'No results';
       el('prev').disabled = page <= 1;
       el('next').disabled = page >= totalPages;
@@ -182,7 +183,7 @@
       status: statusSelect.value
     };
 
-    if (submitted.mode === 'lender_network') {
+    if (submitted.mode === 'security_lender') {
       if (submitted.query.length < 2) {
         el('query').reportValidity();
         return;
@@ -199,7 +200,7 @@
     runSearch(1);
   }, true);
 
-  for (const input of form.querySelectorAll('input[name="search_mode"]')) {
+  for (const input of form.querySelectorAll(`input[name='search_mode']`)) {
     input.addEventListener('change', () => {
       clearResults();
       el('query').value = '';
@@ -218,15 +219,13 @@
   };
 
   el('prev').onclick = () => {
-    if (submitted?.mode === 'lender_network') loadNetwork(page - 1);
-    else if (submitted?.mode === 'security_lender') loadLender(page - 1);
+    if (submitted?.mode === 'security_lender') loadNetwork(page - 1);
     else loadProperty(page - 1);
     el('status').scrollIntoView({ block: 'start' });
   };
 
   el('next').onclick = () => {
-    if (submitted?.mode === 'lender_network') loadNetwork(page + 1);
-    else if (submitted?.mode === 'security_lender') loadLender(page + 1);
+    if (submitted?.mode === 'security_lender') loadNetwork(page + 1);
     else loadProperty(page + 1);
     el('status').scrollIntoView({ block: 'start' });
   };
