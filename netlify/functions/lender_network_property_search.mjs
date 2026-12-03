@@ -137,6 +137,8 @@ export default async request => {
       )
       SELECT
         (SELECT COUNT(*) FROM grouped)::integer AS total_results,
+        (SELECT COUNT(*) FROM network)::integer AS network_match_count,
+        (SELECT COUNT(DISTINCT related_company_number) FROM network)::integer AS matched_company_count,
         COALESCE(
           (
             SELECT jsonb_agg(to_jsonb(paged) ORDER BY property_address NULLS LAST, title_number)
@@ -152,14 +154,27 @@ export default async request => {
       association_type: 'Lender-network company association; unreviewed'
     }));
 
+    const totalResults = row.total_results || 0;
+    const networkMatchCount = row.network_match_count || 0;
+    const matchedCompanyCount = row.matched_company_count || 0;
+
+    let emptyMessage = `No lender-network matches were found for “${lender}” with the selected filters.`;
+
+    if (totalResults === 0 && networkMatchCount > 0) {
+      emptyMessage = `${networkMatchCount.toLocaleString('en-GB')} lender-network match${networkMatchCount === 1 ? '' : 'es'} across ${matchedCompanyCount.toLocaleString('en-GB')} compan${matchedCompanyCount === 1 ? 'y' : 'ies'} were found for “${lender}”, but none currently link to a qualifying £5m-plus property title.`;
+    }
+
     return reply({
       mode: 'lender_network',
       lender,
       status,
       page,
       page_size: pageSize,
-      total_results: row.total_results || 0,
-      total_pages: Math.ceil((row.total_results || 0) / pageSize),
+      total_results: totalResults,
+      total_pages: Math.ceil(totalResults / pageSize),
+      network_match_count: networkMatchCount,
+      matched_company_count: matchedCompanyCount,
+      empty_message: emptyMessage,
       items,
       coverage: 'Pilot lender-network matches only. Results come from officer-network seeds and stored Companies House charges; they are not a complete lender portfolio.',
       note: 'Property links use company-number candidates and are company-level associations. They do not prove that a charge is secured against a particular Land Registry title. Recorded price paid above £5 million is not current valuation. No match does not prove a property is uncharged.'
