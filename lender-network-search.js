@@ -2,13 +2,10 @@
   'use strict';
 
   const form = el('filters');
-  let radio = form.querySelector(`input[name='search_mode'][value='lender_network']`);
+  let radio = form.querySelector("input[name='search_mode'][value='security_lender']");
 
-  if (radio) {
-    radio.value = 'security_lender';
-    radio.closest('label').replaceChildren(radio, document.createTextNode(' Security lender'));
-  } else {
-    const companyLabel = form.querySelector(`input[value='company']`).closest('label');
+  if (!radio) {
+    const companyLabel = form.querySelector("input[value='company']").closest('label');
     const lenderLabel = node('label');
     radio = node('input');
     radio.type = 'radio';
@@ -18,20 +15,25 @@
     companyLabel.before(lenderLabel);
   }
 
-  const statusGroup = node('div');
-  const statusLabel = node('label', 'Charge status');
-  statusLabel.htmlFor = 'charge_status';
-  const statusSelect = node('select');
-  statusSelect.id = 'charge_status';
+  let statusSelect = form.querySelector('#charge_status');
+  let statusGroup = statusSelect ? statusSelect.closest('div') : null;
 
-  for (const [value, text] of [['outstanding', 'Outstanding'], ['satisfied', 'Satisfied'], ['all', 'All statuses']]) {
-    const option = node('option', text);
-    option.value = value;
-    statusSelect.append(option);
+  if (!statusSelect) {
+    statusGroup = node('div');
+    const statusLabel = node('label', 'Charge status');
+    statusLabel.htmlFor = 'charge_status';
+    statusSelect = node('select');
+    statusSelect.id = 'charge_status';
+
+    for (const [value, text] of [['outstanding', 'Outstanding'], ['satisfied', 'Satisfied'], ['all', 'All statuses']]) {
+      const option = node('option', text);
+      option.value = value;
+      statusSelect.append(option);
+    }
+
+    statusGroup.append(statusLabel, statusSelect);
+    el('submit').before(statusGroup);
   }
-
-  statusGroup.append(statusLabel, statusSelect);
-  el('submit').before(statusGroup);
 
   const help = node('p', undefined, 'muted');
   help.id = 'search_help';
@@ -44,7 +46,7 @@
 
   let submitted = null;
   const originalRunSearch = runSearch;
-  const mode = () => form.querySelector(`input[name='search_mode']:checked`).value;
+  const mode = () => form.querySelector("input[name='search_mode']:checked").value;
 
   function clearResults() {
     if (controller) controller.abort();
@@ -64,7 +66,7 @@
 
   function updateMode() {
     const current = mode();
-    statusGroup.hidden = current !== 'security_lender';
+    if (statusGroup) statusGroup.hidden = current !== 'security_lender';
     statusSelect.disabled = current !== 'security_lender';
     el('tenure').disabled = current === 'company';
     el('tenure').parentElement.hidden = current === 'company';
@@ -75,7 +77,7 @@
       company: ['Company name, company number or charge reference', 'Search companies and their charges. Company-level property associations are not proof that a charge covers each property.']
     }[current];
 
-    form.querySelector(`label[for='query']`).textContent = settings[0];
+    form.querySelector("label[for='query']").textContent = settings[0];
     el('query').placeholder = current === 'security_lender' ? 'e.g. Barclays, OakNorth or Close Brothers' : '';
     help.textContent = settings[1];
     el('query').minLength = current === 'security_lender' ? 2 : 0;
@@ -200,7 +202,7 @@
     runSearch(1);
   }, true);
 
-  for (const input of form.querySelectorAll(`input[name='search_mode']`)) {
+  for (const input of form.querySelectorAll("input[name='search_mode']")) {
     input.addEventListener('change', () => {
       clearResults();
       el('query').value = '';
