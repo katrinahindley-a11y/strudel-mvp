@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lender leads - Strudel</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; padding: 24px; line-height: 1.45; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  p.lede { margin: 0 0 20px; opacity: 0.75; max-width: 70ch; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  input[type=search], select, button { font: inherit; padding: 8px 10px; border: 1px solid #9995; border-radius: 6px; background: transparent; color: inherit; }
+  input[type=search] { min-width: 260px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #9993; vertical-align: top; }
+  th { position: sticky; top: 0; background: Canvas; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:hover td { background: #9991; }
+  .score { font-weight: 600; }
+  .muted { opacity: 0.7; font-size: 0.85rem; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 14px 0; flex-wrap: wrap; }
+  .pager { display: flex; gap: 8px; align-items: center; }
+  .error { color: #b00020; }
+  @media (max-width: 720px) { td.lenders, th.lenders { display: none; } }
+</style>
+</head>
+<body>
+<h1>Lender leads</h1>
+<p class="lede">Companies with live secured charges, ranked by lender spread, charge count, recency and £5m-plus property ownership. Company-level associations only.</p>
+
+<form id="filters">
+  <input type="search" id="q" placeholder="Company, family or lender" aria-label="Search company, family or lender">
+  <select id="sort" aria-label="Sort by">
+    <option value="score">Best score</option>
+    <option value="lenders">Most lenders</option>
+    <option value="charges">Most charges</option>
+    <option value="value">Highest property value</option>
+    <option value="recent">Most recent charge</option>
+  </select>
+  <button type="submit">Search</button>
+</form>
+
+<div class="bar">
+  <span id="status" class="muted">Loading...</span>
+  <div class="pager">
+    <button id="prev" disabled>Previous</button>
+    <span id="page" class="muted"></span>
+    <button id="next" disabled>Next</button>
+  </div>
+</div>
+
+<div id="error" class="error" hidden></div>
+<table>
+  <thead>
+    <tr>
+      <th>Company</th>
+      <th class="num">Score</th>
+      <th class="num">Lenders</th>
+      <th class="num">Charges</th>
+      <th class="lenders">Lender names</th>
+      <th>Latest charge</th>
+      <th class="num">£5m+ titles</th>
+      <th class="num">Price paid</th>
+    </tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script>
+(() => {
+  'use strict';
+  const el = id => document.getElementById(id);
+  const body = el('rows');
+  let page = 1, totalPages = 0, controller = null;
+
+  const money = n => n > 0
+    ? new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }).format(n)
+    : '-';
+  const date = v => v ? new Date(v).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '-';
+  const cell = (text, cls) => {
+    const td = document.createElement('td');
+    if (cls) td.className = cls;
+    td.textContent = text;
+    return td;
+  };
+
+  async function load(target) {
+    if (controller) controller.abort();
+    const current = new AbortController();
+    controller = current;
+    body.replaceChildren();
+    el('error').hidden = true;
+    el('status').textContent = 'Loading leads...';
+
+    const params = new URLSearchParams({ q: el('q').value.trim(), sort: el('sort').value, page: String(target) });
+
+    try {
+      const response = await fetch('/.netlify/functions/lender_leads?' + params, { signal: current.signal, cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || 'Request failed');
+
+      page = data.page;
+      totalPages = data.total_pages;
+
+      for (const item of data.items) {
+        const tr = document.createElement('tr');
+        tr.append(
+          cell(item.company_name),
+          cell(item.score, 'num score'),
+          cell(item.lender_count, 'num'),
+          cell(item.live_charges, 'num'),
+          cell(item.lenders, 'lenders'),
+          cell(date(item.latest_charge)),
+          cell(item.titles_over_5m, 'num'),
+          cell(money(Number(item.total_price_paid)), 'num')
+        );
+        body.append(tr);
+      }
+
+      if (!data.items.length) {
+        const tr = document.createElement('tr');
+        const td = cell('No companies match that search.', 'muted');
+        td.colSpan = 8;
+        tr.append(td);
+        body.append(tr);
+      }
+
+      el('status').textContent = data.total_results.toLocaleString('en-GB') + ' companies'
+        + (data.items.length ? ' - showing ' + (((page - 1) * data.page_size) + 1) + '-' + (((page - 1) * data.page_size) + data.items.length) : '');
+      el('page').textContent = totalPages ? 'Page ' + page + ' of ' + totalPages : '';
+      el('prev').disabled = page <= 1;
+      el('next').disabled = page >= totalPages;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      el('status').textContent = '';
+      el('error').textContent = error.message;
+      el('error').hidden = false;
+    }
+  }
+
+  el('filters').addEventListener('submit', event => { event.preventDefault(); load(1); });
+  el('sort').addEventListener('change', () => load(1));
+  el('prev').addEventListener('click', () => load(page - 1));
+  el('next').addEventListener('click', () => load(page + 1));
+
+  load(1);
+})();
+</script>
+<p class="muted">Company-level associations from stored Companies House charges. Charge counts are not debt; price paid is not current valuation; a property link does not prove title-specific security. Coverage is incomplete.</p>
+</body>
+</html>
